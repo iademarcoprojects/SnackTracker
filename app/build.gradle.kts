@@ -1,0 +1,88 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Every GitHub Actions run gets a higher run number, so every build installs
+// over the previous one. Local builds fall back to 1.
+val runNumber: Int = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
+// The release signing key. It is committed on purpose (see README) and must
+// NEVER be regenerated or replaced: a different key makes Android refuse to
+// update the installed app, and the only way out is uninstalling, which
+// deletes all logged data.
+val releaseKeystore = rootProject.file("keystore/release.jks")
+
+android {
+    namespace = "com.foodtracker"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.foodtracker"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = runNumber
+        versionName = "0.1.$runNumber"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = releaseKeystore
+            storePassword = "foodtracker-store"
+            keyAlias = "foodtracker"
+            keyPassword = "foodtracker-store"
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+// Fail loudly, before anything is built, instead of ever producing an APK
+// signed with some other key.
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { it.project == project && it.name.contains("Release") }
+    if (wantsRelease && !releaseKeystore.exists()) {
+        throw GradleException(
+            "keystore/release.jks is missing. Restore it from the repository history or from " +
+                "the owner's Google Drive copy. Do NOT generate a new key: Android would refuse " +
+                "to update the installed app, and uninstalling deletes all logged data."
+        )
+    }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2025.06.00")
+    implementation(composeBom)
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
+}
