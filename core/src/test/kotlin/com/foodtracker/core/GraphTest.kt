@@ -91,3 +91,20 @@ class GraphTest {
         assertTrue(data.values.any { it.eatingOut >= 1 })
     }
 }
+
+class VerticalGridTest {
+    private val today = LocalDate.of(2026, 12, 9)
+
+    @Test fun `daily lines up to 7 weeks with Sundays stronger`() {
+        val lines = verticalGridLines(today, 0, 20, daysVisible = 49f)
+        assertEquals(21, lines.size)
+        lines.forEach { assertEquals(today.minusDays(it.daysAgo.toLong()).dayOfWeek == DayOfWeek.SUNDAY, it.strong) }
+    }
+
+    @Test fun `monthly lines beyond 7 weeks`() {
+        val lines = verticalGridLines(today, 0, 200, daysVisible = 50f)
+        assertTrue(lines.isNotEmpty())
+        lines.forEach { assertEquals(1, today.minusDays(it.daysAgo.toLong()).dayOfMonth) }
+        assertEquals(today.minusDays(lines.first().daysAgo.toLong()), LocalDate.of(2026, 12, 1))
+    }
+}

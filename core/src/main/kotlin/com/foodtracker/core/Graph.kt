@@ -104,3 +104,27 @@ fun historyDays(today: LocalDate, earliest: LocalDate?): Int {
     return max(GraphWindow.MIN_DAYS, days)
 }
 
+
+/** A vertical gridline at day [daysAgo]. [strong] lines (Sundays, or month starts) are drawn a bit darker. */
+data class VLine(val daysAgo: Int, val strong: Boolean)
+
+/** Up to this many visible days (7 weeks) there is a line for every day; beyond it, one per month. */
+const val DAILY_LINES_MAX_DAYS = 49
+
+/**
+ * Vertical gridlines for days [firstDaysAgo]..[lastDaysAgo]: one per day, with
+ * Sundays stronger, while the window shows at most 7 weeks; otherwise one on the
+ * 1st of each month.
+ */
+fun verticalGridLines(today: LocalDate, firstDaysAgo: Int, lastDaysAgo: Int, daysVisible: Float): List<VLine> {
+    val from = max(0, firstDaysAgo)
+    if (lastDaysAgo < from) return emptyList()
+    val daily = daysVisible <= DAILY_LINES_MAX_DAYS
+    val out = mutableListOf<VLine>()
+    for (d in from..lastDaysAgo) {
+        val date = today.minusDays(d.toLong())
+        if (daily) out += VLine(d, strong = date.dayOfWeek == DayOfWeek.SUNDAY)
+        else if (date.dayOfMonth == 1) out += VLine(d, strong = true)
+    }
+    return out
+}

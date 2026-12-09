@@ -1,12 +1,18 @@
 package com.foodtracker.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.animation.core.FloatExponentialDecaySpec
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -19,6 +25,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -32,17 +40,23 @@ import com.foodtracker.core.GraphWindow
 import com.foodtracker.core.axisLabels
 import com.foodtracker.core.dayAtX
 import com.foodtracker.core.dayX
+import com.foodtracker.core.verticalGridLines
 import com.foodtracker.core.yAxisMax
 import java.time.LocalDate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * Line/area graph of daily counts. Time runs left to right with today at the right
- * edge. Pinch to zoom horizontally, drag right to scroll back in time, tap to select a day.
+ * edge. Drag (or flick) right to go back in time; pinch, or double-tap and drag up/down
+ * with one finger, to zoom; double-tap to zoom in; tap to select a day.
  */
 @Composable
 fun TrendGraph(
@@ -57,35 +71,117 @@ fun TrendGraph(
 ) {
     val palette = LocalPalette.current
     val measurer = rememberTextMeasurer()
+    val scope = rememberCoroutineScope()
     var window by remember(defaultWindowDays) {
         mutableStateOf(GraphWindow(defaultWindowDays.toFloat(), 0f))
     }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
     // Keep the window valid as history grows or shrinks.
     val win = window.clamped(totalDays)
     val labelStyle = TextStyle(color = palette.secondary, fontSize = 11.sp)
 
     Canvas(
-        modifier
-            .pointerInput(totalDays) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    val plotLeft = PLOT_LEFT.toPx()
-                    val plotWidth = size.width - plotLeft
-                    // Measured in from the right edge, where today sits.
-                    val focus = ((size.width - centroid.x) / plotWidth).coerceIn(0f, 1f)
-                    window = window.clamped(totalDays)
-                        .zoomed(zoom, focus, totalDays)
-                        .panned(pan.x, plotWidth, totalDays)
+        modifier.pointerInput(totalDays, today, defaultWindowDays) {
+            val slop = viewConfiguration.touchSlop
+            val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
+            val doubleTapReach = 48.dp.toPx()
+            // One finger dragging up/down after a double tap: this many px = 2x zoom.
+            val zoomDragPx = 120.dp.toPx()
+            var lastTapUp = 0L
+            var lastTapPos = Offset.Zero
+
+            fun plotWidth() = size.width - PLOT_LEFT.toPx()
+            fun fromRight(x: Float) = ((size.width - x) / plotWidth()).coerceIn(0f, 1f)
+
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                flingJob?.cancel() // a new touch stops a running flick
+                val secondTap = down.uptimeMillis - lastTapUp < doubleTapTimeout &&
+                    (down.position - lastTapPos).getDistance() < doubleTapReach
+                val tracker = VelocityTracker()
+                tracker.addPosition(down.uptimeMillis, down.position)
+                var travelled = Offset.Zero
+                var dragging = false
+                var pinched = false
+                var upTime = down.uptimeMillis
+
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.isEmpty()) {
+                        upTime = event.changes.maxOf { it.uptimeMillis }
+                        break
+                    }
+                    if (pressed.size >= 2) {
+                        // Two-finger pinch zoom (with pan).
+                        pinched = true
+                        val zoom = event.calculateZoom()
+                        val centroid = event.calculateCentroid(useCurrent = true)
+                        val pan = event.calculatePan()
+                        window = window.clamped(totalDays)
+                            .zoomed(zoom, fromRight(centroid.x), totalDays)
+                            .panned(pan.x, plotWidth(), totalDays)
+                        event.changes.forEach { it.consume() }
+                        continue
+                    }
+                    val change = pressed.first()
+                    val delta = change.positionChange()
+                    travelled += delta
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    if (!dragging && travelled.getDistance() > slop) dragging = true
+                    if (dragging && !pinched) {
+                        window = if (secondTap) {
+                            // Google Maps style one-finger zoom: drag down to stretch
+                            // (fewer days), up to condense (more days), around the tap.
+                            val zoom = 2f.pow(delta.y / zoomDragPx)
+                            window.clamped(totalDays).zoomed(zoom, fromRight(down.position.x), totalDays)
+                        } else {
+                            window.clamped(totalDays).panned(delta.x, plotWidth(), totalDays)
+                        }
+                        change.consume()
+                    }
+                }
+
+                when {
+                    pinched -> lastTapUp = 0L
+                    dragging && secondTap -> lastTapUp = 0L
+                    dragging -> {
+                        lastTapUp = 0L
+                        // Flick: keep scrolling with the release speed, slowing down.
+                        val velocityPx = tracker.calculateVelocity().x
+                        val w = plotWidth()
+                        if (abs(velocityPx) > 50f && w > 0f) {
+                            val start = window.clamped(totalDays)
+                            val pxPerDay = w / start.daysVisible
+                            flingJob = scope.launch {
+                                animateDecay(
+                                    initialValue = start.offset,
+                                    initialVelocity = velocityPx / pxPerDay,
+                                    animationSpec = FloatExponentialDecaySpec(frictionMultiplier = 0.6f),
+                                ) { value, _ ->
+                                    val next = window.copy(offset = value).clamped(totalDays)
+                                    window = next
+                                    if (next.offset != value) flingJob?.cancel() // hit today or the oldest day
+                                }
+                            }
+                        }
+                    }
+                    secondTap -> {
+                        // Plain double tap: zoom in 2x around the tap, like a map.
+                        lastTapUp = 0L
+                        window = window.clamped(totalDays).zoomed(2f, fromRight(down.position.x), totalDays)
+                    }
+                    else -> {
+                        // Single tap: select that day.
+                        lastTapUp = upTime
+                        lastTapPos = down.position
+                        val d = dayAtX(down.position.x - PLOT_LEFT.toPx(), window.clamped(totalDays), plotWidth())
+                            .coerceAtMost(totalDays - 1)
+                        onSelect(today.minusDays(d.toLong()))
+                    }
                 }
             }
-            .pointerInput(totalDays, today) {
-                detectTapGestures { pos ->
-                    val plotLeft = PLOT_LEFT.toPx()
-                    val plotWidth = size.width - plotLeft
-                    val d = dayAtX(pos.x - plotLeft, window.clamped(totalDays), plotWidth)
-                        .coerceAtMost(totalDays - 1)
-                    onSelect(today.minusDays(d.toLong()))
-                }
-            },
+        },
     ) {
         val plotLeft = PLOT_LEFT.toPx()
         val plotTop = 8.dp.toPx()
@@ -115,6 +211,15 @@ fun TrendGraph(
         }
 
         clipRect(plotLeft, 0f, size.width, plotBottom + 1f) {
+            // Vertical gridlines: every day up to 7 weeks (Sundays darker), then monthly.
+            for (line in verticalGridLines(today, first, last, win.daysVisible)) {
+                val lx = x(line.daysAgo)
+                drawLine(
+                    palette.gridline.copy(alpha = if (line.strong) 0.4f else 0.15f),
+                    Offset(lx, plotTop), Offset(lx, plotBottom),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
             // Selected day marker.
             val sel = ChronoUnit.DAYS.between(selected, today).toInt()
             if (sel in first..last) {
