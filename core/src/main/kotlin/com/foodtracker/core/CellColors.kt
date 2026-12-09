@@ -24,7 +24,7 @@ data class ColorParams(
     val snacks: Int = DEFAULT_SNACKS,
     val eatingOut: Int = DEFAULT_EATING_OUT,
     /** "Lightest shade": how far toward the color a count of 1 goes. */
-    val tMin: Double = 0.35,
+    val tMin: Double = 0.55,
     /** β, the mix bias: 0.5 is neutral; higher pushes blends toward Snacks. */
     val bias: Double = 0.5,
     /** Extra chroma for blended colors, 0–1. */
@@ -34,8 +34,8 @@ data class ColorParams(
 ) {
     companion object {
         // Blue and red: never relies on red-versus-green contrast.
-        const val DEFAULT_SNACKS: Int = 0xFF3B82F6.toInt()
-        const val DEFAULT_EATING_OUT: Int = 0xFFE5484D.toInt()
+        const val DEFAULT_SNACKS: Int = 0xFF4DA3FF.toInt()
+        const val DEFAULT_EATING_OUT: Int = 0xFFFF5A5F.toInt()
     }
 }
 

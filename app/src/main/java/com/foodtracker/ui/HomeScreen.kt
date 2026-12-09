@@ -47,10 +47,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.foodtracker.core.COUNT_CAP
 import com.foodtracker.core.Category
 import com.foodtracker.core.Counts
-import com.foodtracker.core.daySummary
+import com.foodtracker.core.computeStats
 import com.foodtracker.core.historyDays
 import com.foodtracker.core.luminance
 import com.foodtracker.core.shortDate
@@ -75,6 +74,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
 
     val selectedCounts = counts[selected] ?: Counts.ZERO
     val totalDays = remember(counts, today) { historyDays(today, counts.keys.minOrNull()) }
+    val stats = remember(counts, today) { computeStats(counts, today) }
 
     fun change(category: Category, delta: Int) {
         scope.launch {
@@ -102,13 +102,12 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    // 16 dp here + 12 dp panel padding keeps the graph ≥ 24 dp from the
-                    // screen edge, clear of Samsung's edge swipe-back gesture.
                     .padding(horizontal = 16.dp),
             ) {
                 TopBar(onOpenSettings)
 
-                // Display panel: about a third of the screen height.
+                // Top panel, about a third of the screen: grid on the left third,
+                // the selected day and summary on the right two thirds.
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -117,7 +116,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                     color = palette.panel,
                     border = BorderStroke(1.dp, palette.border),
                 ) {
-                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         HeatGrid(
                             today = today,
                             counts = counts,
@@ -131,6 +130,35 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                                 .weight(1f)
                                 .fillMaxSize(),
                         )
+                        InfoPanel(
+                            selected = selected,
+                            selectedCounts = selectedCounts,
+                            stats = stats,
+                            colors = settings.colors,
+                            modifier = Modifier
+                                .weight(2f)
+                                .fillMaxSize(),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Graph, full width, filling the space down to the input area. The Undo
+                // bar appears over its bottom edge, so it never covers the buttons.
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.panel,
+                        border = BorderStroke(1.dp, palette.border),
+                    ) {
+                        // 16 dp screen margin + 12 dp here keeps the graph ≥ 24 dp from the
+                        // screen edge, clear of Samsung's edge swipe-back gesture.
                         TrendGraph(
                             today = today,
                             counts = counts,
@@ -140,38 +168,14 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                             selected = selected,
                             onSelect = vm::select,
                             modifier = Modifier
-                                .weight(2f)
-                                .fillMaxSize(),
-                        )
-                    }
-                }
-
-                // Middle: legend and the selected day's summary. The Undo bar appears at
-                // the bottom of this area, so it never covers the buttons during quick taps.
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                ) {
-                    Column(
-                        Modifier.padding(vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Legend(settings.colors.snacks, settings.colors.eatingOut)
-                        Text(
-                            daySummary(selected, selectedCounts),
-                            color = palette.headline,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "Tap a button to add 1 · hold to remove 1",
-                            color = palette.secondary,
-                            fontSize = 14.sp,
+                                .fillMaxSize()
+                                .padding(12.dp),
                         )
                     }
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 }
+
+                Spacer(Modifier.height(12.dp))
 
                 // Input area, in thumb reach.
                 DateChips(today = today, selected = selected, onSelect = vm::select)
@@ -219,26 +223,6 @@ private fun TopBar(onOpenSettings: () -> Unit) {
         IconButton(onClick = onOpenSettings) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = palette.secondary)
         }
-    }
-}
-
-@Composable
-private fun Legend(snacks: Int, eatingOut: Int) {
-    val palette = LocalPalette.current
-    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(Category.SNACKS.label to snacks, Category.EATING_OUT.label to eatingOut).forEach { (name, c) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(14.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(Color(c)),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(name, color = palette.secondary, fontSize = 16.sp)
-            }
-        }
-        Text("darkest = $COUNT_CAP+", color = palette.secondary, fontSize = 14.sp)
     }
 }
 
