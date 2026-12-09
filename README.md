@@ -8,7 +8,7 @@ a graph and a home-screen widget. Sideloaded; no accounts, no network.
 1. Every push to `main` makes GitHub Actions build a signed APK and publish it as
    the **Latest** release (tag `v0.1.<run number>`).
 2. On the phone, open the bookmarked page
-   `https://github.com/<owner>/<repo>/releases/latest` (signed in to GitHub),
+   `https://github.com/iademarcoprojects/snacktracker/releases/latest` (signed in to GitHub),
    download the `.apk`, open it and tap **Update**. Never uninstall first:
    uninstalling deletes all logged data.
 
