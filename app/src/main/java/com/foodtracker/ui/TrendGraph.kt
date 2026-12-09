@@ -41,8 +41,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Line/area graph of daily counts. Today is at the left edge; past days run to the
- * right. Pinch to zoom horizontally, drag to scroll back in time, tap to select a day.
+ * Line/area graph of daily counts. Time runs left to right with today at the right
+ * edge. Pinch to zoom horizontally, drag right to scroll back in time, tap to select a day.
  */
 @Composable
 fun TrendGraph(
@@ -70,7 +70,8 @@ fun TrendGraph(
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     val plotLeft = PLOT_LEFT.toPx()
                     val plotWidth = size.width - plotLeft
-                    val focus = ((centroid.x - plotLeft) / plotWidth).coerceIn(0f, 1f)
+                    // Measured in from the right edge, where today sits.
+                    val focus = ((size.width - centroid.x) / plotWidth).coerceIn(0f, 1f)
                     window = window.clamped(totalDays)
                         .zoomed(zoom, focus, totalDays)
                         .panned(pan.x, plotWidth, totalDays)

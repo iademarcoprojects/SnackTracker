@@ -15,6 +15,7 @@ import com.foodtracker.data.AppSettings
 import com.foodtracker.data.CountChange
 import com.foodtracker.data.CountsRepository
 import com.foodtracker.data.SettingsRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,8 +33,25 @@ class HomeViewModel(
     private val settingsRepo: SettingsRepository,
 ) : ViewModel() {
 
-    val settings: StateFlow<AppSettings> =
-        settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+    /**
+     * Edits show up instantly (so sliders and the color previews feel live) and are
+     * written to storage a moment after the last change.
+     */
+    private val draft = MutableStateFlow<AppSettings?>(null)
+    private var saveJob: Job? = null
+
+    val settings: StateFlow<AppSettings> = combine(settingsRepo.settings, draft) { stored, d -> d ?: stored }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    fun updateSettings(change: (AppSettings) -> AppSettings) {
+        val next = change(settings.value)
+        draft.value = next
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(300)
+            settingsRepo.save(next)
+        }
+    }
 
     val allCounts: StateFlow<Map<LocalDate, Counts>> =
         counts.allCounts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -85,6 +103,13 @@ class HomeViewModel(
         viewModelScope.launch { counts.set(change.date, change.category, change.old) }
     }
 
+    /** Write any pending settings change right away (e.g. when leaving Settings). */
+    fun flushSettings() {
+        val pending = draft.value ?: return
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch { settingsRepo.save(pending) }
+    }
+
     // ---- Developer tools ----
 
     suspend fun isDataEmpty(): Boolean = counts.isEmpty()
@@ -93,9 +118,7 @@ class HomeViewModel(
 
     suspend fun clearAllData() = counts.clear()
 
-    fun setDeveloperOptions(on: Boolean) {
-        viewModelScope.launch { settingsRepo.setDeveloperOptions(on) }
-    }
+    fun setDeveloperOptions(on: Boolean) = updateSettings { it.copy(developerOptions = on) }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {

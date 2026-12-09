@@ -75,6 +75,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
     val selectedCounts = counts[selected] ?: Counts.ZERO
     val totalDays = remember(counts, today) { historyDays(today, counts.keys.minOrNull()) }
     val stats = remember(counts, today) { computeStats(counts, today) }
+    val colors = settings.colorsFor(palette.isDark)
 
     fun change(category: Category, delta: Int) {
         scope.launch {
@@ -123,7 +124,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                             weeks = settings.weeksHistory,
                             cellSizeDp = settings.gridCellSizeDp,
                             mode = settings.cellMode,
-                            colors = settings.colors,
+                            colors = colors,
                             selected = selected,
                             onSelect = vm::select,
                             modifier = Modifier
@@ -134,7 +135,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                             selected = selected,
                             selectedCounts = selectedCounts,
                             stats = stats,
-                            colors = settings.colors,
+                            colors = colors,
                             modifier = Modifier
                                 .weight(2f)
                                 .fillMaxSize(),
@@ -164,7 +165,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                             counts = counts,
                             totalDays = totalDays,
                             defaultWindowDays = settings.graphWindowDays,
-                            colors = settings.colors,
+                            colors = colors,
                             selected = selected,
                             onSelect = vm::select,
                             modifier = Modifier
@@ -184,7 +185,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                     CategoryButton(
                         label = Category.SNACKS.label,
                         count = selectedCounts.snacks,
-                        color = Color(settings.colors.snacks),
+                        color = Color(colors.snacks),
                         onTap = { change(Category.SNACKS, +1) },
                         onLongPress = { change(Category.SNACKS, -1) },
                         modifier = Modifier.weight(1f),
@@ -192,7 +193,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                     CategoryButton(
                         label = Category.EATING_OUT.label,
                         count = selectedCounts.eatingOut,
-                        color = Color(settings.colors.eatingOut),
+                        color = Color(colors.eatingOut),
                         onTap = { change(Category.EATING_OUT, +1) },
                         onLongPress = { change(Category.EATING_OUT, -1) },
                         modifier = Modifier.weight(1f),
@@ -233,7 +234,7 @@ private val chipDay = DateTimeFormatter.ofPattern("EEE", Locale.US)
 private fun DateChips(today: LocalDate, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
     val palette = LocalPalette.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (i in 0..6) {
+        for (i in 6 downTo 0) { // oldest on the left, today on the right, like the graph
             val date = today.minusDays(i.toLong())
             val isSelected = date == selected
             val shape = RoundedCornerShape(10.dp)

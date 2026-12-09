@@ -17,13 +17,28 @@ import kotlin.math.sin
 
 enum class CellMode { SPLIT, BLENDED }
 
+/**
+ * How one category's shades are made.
+ * FADE: from the cell background toward the category color.
+ * RAMP: from a "low" color (count 1) to a "high" color (4+); never mixes with the
+ * background, so even a count of 1 is a full-strength color.
+ */
+enum class ShadeStyle { FADE, RAMP }
+
 /** Count shown at the darkest shade; views label it "4+". */
 const val COUNT_CAP = 4
 
 data class ColorParams(
+    /** Snacks color (FADE), or the high end of its ramp (RAMP). Also used for lines and buttons. */
     val snacks: Int = DEFAULT_SNACKS,
+    /** Eating out color (FADE), or the high end of its ramp (RAMP). */
     val eatingOut: Int = DEFAULT_EATING_OUT,
-    /** "Lightest shade": how far toward the color a count of 1 goes. */
+    /** Low end of the Snacks ramp (count 1). RAMP only. */
+    val snacksLow: Int = DEFAULT_SNACKS,
+    /** Low end of the Eating out ramp (count 1). RAMP only. */
+    val eatingOutLow: Int = DEFAULT_EATING_OUT,
+    val style: ShadeStyle = ShadeStyle.FADE,
+    /** "Lightest shade": how far toward the color a count of 1 goes. FADE only. */
     val tMin: Double = 0.55,
     /** β, the mix bias: 0.5 is neutral; higher pushes blends toward Snacks. */
     val bias: Double = 0.5,
@@ -32,31 +47,64 @@ data class ColorParams(
     /** "Darkest at total": in Blended mode, the total count that gets the darkest shade. */
     val tMax: Int = 6,
 ) {
+    fun high(category: Category): Int = if (category == Category.SNACKS) snacks else eatingOut
+    fun low(category: Category): Int = if (category == Category.SNACKS) snacksLow else eatingOutLow
+
+    fun withHigh(category: Category, color: Int) =
+        if (category == Category.SNACKS) copy(snacks = color) else copy(eatingOut = color)
+
+    fun withLow(category: Category, color: Int) =
+        if (category == Category.SNACKS) copy(snacksLow = color) else copy(eatingOutLow = color)
+
     companion object {
         // Blue and red: never relies on red-versus-green contrast.
         const val DEFAULT_SNACKS: Int = 0xFF4DA3FF.toInt()
         const val DEFAULT_EATING_OUT: Int = 0xFFFF5A5F.toInt()
+
+        /** Light mode: pale colors deepen as counts rise (dark on a light background stands out). */
+        val LIGHT_DEFAULT = ColorParams(
+            snacksLow = 0xFF8FD3F4.toInt(), snacks = 0xFF1F4FBF.toInt(),      // pale sky -> deep blue
+            eatingOutLow = 0xFFFFC46B.toInt(), eatingOut = 0xFFC8232C.toInt(), // amber -> deep red
+            style = ShadeStyle.RAMP,
+        )
+
+        /** Dark mode: rich colors brighten as counts rise (bright on navy stands out). */
+        val DARK_DEFAULT = ColorParams(
+            snacksLow = 0xFF2E6FD8.toInt(), snacks = 0xFF8BE6FF.toInt(),      // strong blue -> bright cyan
+            eatingOutLow = 0xFFC0333F.toInt(), eatingOut = 0xFFFFC857.toInt(), // red -> bright gold
+            style = ShadeStyle.RAMP,
+        )
     }
 }
 
 /** What to paint in one grid cell. In Blended mode [left] == [right]. */
 data class CellPaint(val left: Int, val right: Int)
 
-/** Mix amount for one category's count n ≥ 1 (capped at 4). */
+/** FADE: mix amount for one category's count n ≥ 1 (capped at 4). */
 fun shadeT(n: Int, tMin: Double): Double {
     val c = min(n, COUNT_CAP)
     return tMin + (1 - tMin) * (c - 1) / (COUNT_CAP - 1).toDouble()
 }
 
-/** One category's cell color: the background for 0, otherwise a shade of [base]. */
+/** RAMP: position along the low→high ramp for count n ≥ 1: 0, 1/3, 2/3, 1. */
+fun rampT(n: Int): Double = (min(n, COUNT_CAP) - 1) / (COUNT_CAP - 1).toDouble()
+
+/** FADE shade of [base]: the background for 0, otherwise mixed toward [base]. */
 fun categoryShade(background: Int, base: Int, n: Int, tMin: Double): Int =
     if (n <= 0) background else mixOklab(background, base, shadeT(n, tMin))
+
+/** One category's cell color for count [n], in either style. */
+fun shade(category: Category, n: Int, p: ColorParams, background: Int): Int = when {
+    n <= 0 -> background
+    p.style == ShadeStyle.FADE -> categoryShade(background, p.high(category), n, p.tMin)
+    else -> mixOklab(p.low(category), p.high(category), rampT(n))
+}
 
 fun cellPaint(counts: Counts, mode: CellMode, p: ColorParams, background: Int): CellPaint =
     when (mode) {
         CellMode.SPLIT -> CellPaint(
-            left = categoryShade(background, p.snacks, counts.snacks, p.tMin),
-            right = categoryShade(background, p.eatingOut, counts.eatingOut, p.tMin),
+            left = shade(Category.SNACKS, counts.snacks, p, background),
+            right = shade(Category.EATING_OUT, counts.eatingOut, p, background),
         )
         CellMode.BLENDED -> blendedColor(counts, p, background).let { CellPaint(it, it) }
     }
@@ -67,19 +115,34 @@ fun blendedColor(counts: Counts, p: ColorParams, background: Int): Int {
     val total = a + b
     if (total == 0) return background
     // With only one category, this is exactly that category's own per-count shade.
-    if (b == 0) return categoryShade(background, p.snacks, a, p.tMin)
-    if (a == 0) return categoryShade(background, p.eatingOut, b, p.tMin)
+    if (b == 0) return shade(Category.SNACKS, a, p, background)
+    if (a == 0) return shade(Category.EATING_OUT, b, p, background)
 
+    // Hue weight w: how far the blend leans toward Snacks.
     val beta = p.bias.coerceIn(0.0, 1.0)
     val wa = a * beta
     val wb = b * (1 - beta)
     val w = if (wa + wb == 0.0) 0.5 else wa / (wa + wb)
-    var hue = mixOklab(p.eatingOut, p.snacks, w)
-    if (p.vividness > 0) hue = boostChroma(hue, p.vividness)
 
+    // Depth from the total T, reaching the darkest shade at T_max.
     val tMax = p.tMax.coerceAtLeast(2)
-    val t = p.tMin + (1 - p.tMin) * (min(total, tMax) - 1) / (tMax - 1).toDouble()
-    return mixOklab(background, hue, t.coerceIn(0.0, 1.0))
+    val depth = (min(total, tMax) - 1) / (tMax - 1).toDouble()
+
+    return when (p.style) {
+        ShadeStyle.FADE -> {
+            var hue = mixOklab(p.eatingOut, p.snacks, w)
+            if (p.vividness > 0) hue = boostChroma(hue, p.vividness)
+            val t = p.tMin + (1 - p.tMin) * depth
+            mixOklab(background, hue, t.coerceIn(0.0, 1.0))
+        }
+        ShadeStyle.RAMP -> {
+            // Blend both ends of the two ramps, then move along the blended ramp.
+            val low = mixOklab(p.eatingOutLow, p.snacksLow, w)
+            val high = mixOklab(p.eatingOut, p.snacks, w)
+            val c = mixOklab(low, high, depth.coerceIn(0.0, 1.0))
+            if (p.vividness > 0) boostChroma(c, p.vividness) else c
+        }
+    }
 }
 
 // ---- OKLab ---------------------------------------------------------------

@@ -8,10 +8,10 @@ import kotlin.math.ceil
 import kotlin.math.max
 
 /**
- * The graph's visible window. Days are counted backwards from today:
- * day 0 is today at the left edge, higher numbers are further in the past
- * (further right). [offset] is how many days the view has been scrolled back;
- * it never goes below 0, so the graph cannot scroll into the future.
+ * The graph's visible window. Time runs left to right with today at the right
+ * edge. Days are counted backwards from today: day 0 is today, higher numbers are
+ * further in the past (further left). [offset] is how many days the view has been
+ * scrolled back; it never goes below 0, so the graph cannot scroll into the future.
  */
 data class GraphWindow(val daysVisible: Float, val offset: Float) {
     /** Clamp to the allowed range given how many days of history exist. */
@@ -24,7 +24,7 @@ data class GraphWindow(val daysVisible: Float, val offset: Float) {
 
     /**
      * Pinch zoom by [zoom] (> 1 means fingers spreading = fewer days), keeping the
-     * day under the fingers ([focusFraction] of the width from the left) in place.
+     * day under the fingers ([focusFraction] of the width in from the RIGHT edge) in place.
      */
     fun zoomed(zoom: Float, focusFraction: Float, totalDays: Int): GraphWindow {
         if (zoom <= 0f) return this
@@ -34,11 +34,11 @@ data class GraphWindow(val daysVisible: Float, val offset: Float) {
         return GraphWindow(newDays, focusDay - focusFraction * newDays).clamped(totalDays)
     }
 
-    /** Drag by [dxPx]. Dragging left (negative) reveals older days on the right. */
+    /** Drag by [dxPx]. Dragging right (positive) reveals older days on the left. */
     fun panned(dxPx: Float, widthPx: Float, totalDays: Int): GraphWindow {
         if (widthPx <= 0f) return this
         val pxPerDay = widthPx / daysVisible
-        return copy(offset = offset - dxPx / pxPerDay).clamped(totalDays)
+        return copy(offset = offset + dxPx / pxPerDay).clamped(totalDays)
     }
 
     companion object {
@@ -46,13 +46,13 @@ data class GraphWindow(val daysVisible: Float, val offset: Float) {
     }
 }
 
-/** X position (px) of the point for the day [daysAgo]; today gets a half-day margin. */
+/** X position (px from the left) of the day [daysAgo]; today gets a half-day margin at the right. */
 fun dayX(daysAgo: Int, window: GraphWindow, widthPx: Float): Float =
-    (daysAgo + 0.5f - window.offset) * (widthPx / window.daysVisible)
+    widthPx - (daysAgo + 0.5f - window.offset) * (widthPx / window.daysVisible)
 
-/** Which day (days ago) a tap at [x] px lands on, never in the future. */
+/** Which day (days ago) a tap at [x] px from the left lands on, never in the future. */
 fun dayAtX(x: Float, window: GraphWindow, widthPx: Float): Int {
-    val d = x / (widthPx / window.daysVisible) + window.offset
+    val d = (widthPx - x) / (widthPx / window.daysVisible) + window.offset
     return max(0, d.toInt())
 }
 

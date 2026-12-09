@@ -10,14 +10,14 @@ class GraphTest {
     private val today = LocalDate.of(2026, 12, 9) // a Wednesday
 
     @Test fun `cannot scroll into the future`() {
-        val w = GraphWindow(14f, 0f).panned(dxPx = 500f, widthPx = 280f, totalDays = 100)
+        val w = GraphWindow(14f, 0f).panned(dxPx = -500f, widthPx = 280f, totalDays = 100)
         assertEquals(0f, w.offset, 0f)
     }
 
-    @Test fun `dragging left scrolls back in time but not past the history`() {
-        val w = GraphWindow(14f, 0f).panned(dxPx = -140f, widthPx = 280f, totalDays = 100)
+    @Test fun `dragging right scrolls back in time but not past the history`() {
+        val w = GraphWindow(14f, 0f).panned(dxPx = 140f, widthPx = 280f, totalDays = 100)
         assertEquals(7f, w.offset, 1e-4f)
-        val far = GraphWindow(14f, 0f).panned(dxPx = -100_000f, widthPx = 280f, totalDays = 100)
+        val far = GraphWindow(14f, 0f).panned(dxPx = 100_000f, widthPx = 280f, totalDays = 100)
         assertEquals(86f, far.offset, 1e-4f)
     }
 
@@ -32,12 +32,18 @@ class GraphTest {
         assertEquals(before.offset + 0.5f * 28f, after.offset + 0.5f * after.daysVisible, 1e-4f)
     }
 
-    @Test fun `today sits half a day from the left edge`() {
+    @Test fun `today sits half a day from the right edge, the past to the left`() {
         val w = GraphWindow(14f, 0f)
-        assertEquals(10f, dayX(0, w, 280f), 1e-4f)
-        assertEquals(0, dayAtX(5f, w, 280f))
-        assertEquals(1, dayAtX(25f, w, 280f))
-        assertEquals(0, dayAtX(-30f, w, 280f))
+        assertEquals(270f, dayX(0, w, 280f), 1e-4f)
+        assertEquals(250f, dayX(1, w, 280f), 1e-4f)
+        assertEquals(0, dayAtX(275f, w, 280f))
+        assertEquals(1, dayAtX(255f, w, 280f))
+        assertEquals(0, dayAtX(310f, w, 280f)) // past the right edge is still today
+    }
+
+    @Test fun `scrolling back moves older days into view`() {
+        val w = GraphWindow(14f, 7f)
+        assertEquals(270f, dayX(7, w, 280f), 1e-4f)
     }
 
     @Test fun `y axis is at least 4`() {

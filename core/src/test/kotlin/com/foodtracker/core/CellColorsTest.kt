@@ -90,3 +90,61 @@ class CellColorsTest {
         assertNotEquals(mixed, boostChroma(mixed, 1.0))
     }
 }
+
+class RampColorsTest {
+    private val bg = 0xFF1E3550.toInt()
+    private val p = ColorParams.DARK_DEFAULT
+
+    private fun channelDiff(x: Int, y: Int): Int =
+        listOf(16, 8, 0).maxOf { kotlin.math.abs(((x shr it) and 0xFF) - ((y shr it) and 0xFF)) }
+
+    @Test fun `ramp runs from the low color at 1 to the high color at 4+`() {
+        assertEquals(p.snacksLow or (0xFF shl 24), shade(Category.SNACKS, 1, p, bg))
+        assertEquals(p.snacks, shade(Category.SNACKS, 4, p, bg))
+        assertEquals(p.snacks, shade(Category.SNACKS, 9, p, bg))
+        assertEquals(p.eatingOutLow, shade(Category.EATING_OUT, 1, p, bg))
+        assertEquals(bg, shade(Category.EATING_OUT, 0, p, bg))
+    }
+
+    @Test fun `ramp never mixes with the background`() {
+        val other = 0xFFFFFFFF.toInt()
+        for (n in 1..5) assertEquals(shade(Category.SNACKS, n, p, bg), shade(Category.SNACKS, n, p, other))
+    }
+
+    @Test fun `ramp zero counts give the background in both modes`() {
+        assertEquals(CellPaint(bg, bg), cellPaint(Counts.ZERO, CellMode.SPLIT, p, bg))
+        assertEquals(CellPaint(bg, bg), cellPaint(Counts.ZERO, CellMode.BLENDED, p, bg))
+    }
+
+    @Test fun `ramp blended single category equals the per-count shade`() {
+        for (n in 1..6) {
+            assertEquals(shade(Category.SNACKS, n, p, bg), blendedColor(Counts(snacks = n), p, bg))
+            assertEquals(shade(Category.EATING_OUT, n, p, bg), blendedColor(Counts(eatingOut = n), p, bg))
+        }
+    }
+
+    @Test fun `ramp neutral bias is symmetric`() {
+        val swapped = p.copy(
+            snacks = p.eatingOut, eatingOut = p.snacks,
+            snacksLow = p.eatingOutLow, eatingOutLow = p.snacksLow,
+        )
+        for (a in 1..4) for (b in 1..4) {
+            assertTrue(channelDiff(blendedColor(Counts(a, b), p, bg), blendedColor(Counts(b, a), swapped, bg)) <= 1)
+        }
+    }
+
+    @Test fun `split mode uses each category's own ramp`() {
+        val paint = cellPaint(Counts(snacks = 4, eatingOut = 1), CellMode.SPLIT, p, bg)
+        assertEquals(p.snacks, paint.left)
+        assertEquals(p.eatingOutLow, paint.right)
+    }
+
+    @Test fun `default ramps get brighter in dark mode and deeper in light mode`() {
+        for (c in Category.entries) {
+            val d = ColorParams.DARK_DEFAULT
+            assertTrue(luminance(shade(c, 4, d, bg)) > luminance(shade(c, 1, d, bg)))
+            val l = ColorParams.LIGHT_DEFAULT
+            assertTrue(luminance(shade(c, 4, l, bg)) < luminance(shade(c, 1, l, bg)))
+        }
+    }
+}
