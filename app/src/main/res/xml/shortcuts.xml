@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_widget"
+        android:shortcutId="add_widget"
+        android:shortcutLongLabel="@string/shortcut_add_widget_long"
+        android:shortcutShortLabel="@string/shortcut_add_widget_short">
+        <intent
+            android:action="com.foodtracker.action.ADD_WIDGET"
+            android:targetClass="com.foodtracker.MainActivity"
+            android:targetPackage="com.foodtracker" />
+    </shortcut>
+</shortcuts>

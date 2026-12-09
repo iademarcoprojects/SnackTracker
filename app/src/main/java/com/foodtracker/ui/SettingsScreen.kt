@@ -42,7 +42,7 @@ private enum class Confirm { NONE, REPLACE_WITH_SAMPLE, CLEAR, RESET_COLORS }
 
 /** Settings: every change is saved immediately. The color tuner comes first. */
 @Composable
-fun SettingsScreen(vm: HomeViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: HomeViewModel, onBack: () -> Unit, onAddWidget: () -> Unit) {
     val leave = {
         vm.flushSettings()
         onBack()
@@ -164,6 +164,19 @@ fun SettingsScreen(vm: HomeViewModel, onBack: () -> Unit) {
                     color = palette.secondary,
                     fontSize = 14.sp,
                 )
+            }
+
+            // ---- Widget ----
+            Panel("WIDGET") {
+                Text(
+                    "A mini grid for your home screen. Tap it to open the app. You can also " +
+                        "long-press the app icon and choose Add widget.",
+                    color = palette.secondary,
+                    fontSize = 14.sp,
+                )
+                OutlinedButton(onClick = onAddWidget, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add widget to home screen")
+                }
             }
 
             // ---- Developer ----
