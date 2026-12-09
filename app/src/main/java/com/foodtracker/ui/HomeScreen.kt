@@ -92,10 +92,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
         }
     }
 
-    Scaffold(
-        containerColor = palette.background,
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { insets ->
+    Scaffold(containerColor = palette.background) { insets ->
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -149,26 +146,31 @@ fun HomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit) {
                     }
                 }
 
-                // Middle: legend and the selected day's summary.
-                Column(
+                // Middle: legend and the selected day's summary. The Undo bar appears at
+                // the bottom of this area, so it never covers the buttons during quick taps.
+                Box(
                     Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .fillMaxWidth(),
                 ) {
-                    Legend(settings.colors.snacks, settings.colors.eatingOut)
-                    Text(
-                        daySummary(selected, selectedCounts),
-                        color = palette.headline,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "Tap a button to add 1 · hold to remove 1",
-                        color = palette.secondary,
-                        fontSize = 14.sp,
-                    )
+                    Column(
+                        Modifier.padding(vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Legend(settings.colors.snacks, settings.colors.eatingOut)
+                        Text(
+                            daySummary(selected, selectedCounts),
+                            color = palette.headline,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Tap a button to add 1 · hold to remove 1",
+                            color = palette.secondary,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 }
 
                 // Input area, in thumb reach.
